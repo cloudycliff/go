@@ -44,12 +44,13 @@ async function main() {
     replay,
     h("section", { class: "cards" },
       h("h2", {}, data.smallGame ? "这盘下得不错，有两处可以更好" : `关键点（${data.keyPoints.length} 个）`),
-      data.keyPoints.map((k) => keyPointCard(data, k))),
+      data.keyPoints.map((k) => keyPointCard(data, k, { trial: true }))),
     h("footer", { class: "summary" }, h("p", {}, data.summary)));
 
   // Deep link: &move=N shows move N on the whole-game board; &situation=1 turns 形势 on.
   const params = new URLSearchParams(location.search);
   if (params.has("move")) replay.goTo(Number(params.get("move")));
+  if (params.has("trial")) replay.startTrial?.();
   const target = params.get("open") && document.getElementById(params.get("open"));
   if (params.get("situation") === "1") {
     replay.showSituation(true);

@@ -1,6 +1,9 @@
 // Shared by the game page and the habits page: key-point cards, the whole-game board and helpers.
 
 import { draw, pointFromEvent, positionAt, territoryCounts } from "./board.js";
+import {
+  createTrial, passMove, positionOf, resetTrial, sideToMove, tryPlay, undo as undoTrial,
+} from "./trial-core.js";
 
 export const KIND = {
   mistake: { label: "错误", icon: "✗" },
@@ -80,6 +83,50 @@ export function situationBar(onChange) {
   return { node: h("div", { class: "situation" }, btn, info), info, isOn: () => on, set };
 }
 
+const TRIAL_REASON = {
+  occupied: "这里已经有子了",
+  suicide: "这手下去自己没气，不能下这里",
+  ko: "打劫，不能马上提回来",
+  offboard: "棋盘上没有这个点",
+};
+
+// "试下": the child plays both colours from a position. v1 has no engine, so it only draws stones.
+function trialBox({ game, baseMove, svg, drawView, onExit }) {
+  const state = createTrial(game, baseMove);
+  const hint = h("p", { class: "trial-hint" });
+  const msg = h("p", { class: "trial-msg" });
+  msg.hidden = true;
+  let timer = null;
+  const say = (text) => {
+    msg.textContent = text || "";
+    msg.hidden = !text;
+    clearTimeout(timer);
+    if (text) timer = setTimeout(() => { msg.hidden = true; }, 4000);
+  };
+  const undoBtn = h("button", { type: "button", onclick: () => { if (undoTrial(state)) { say(""); render(); } } }, "悔棋");
+  const passBtn = h("button", { type: "button", onclick: () => { passMove(state); say("停一手。"); render(); } }, "停一手");
+  const backBtn = h("button", { type: "button", onclick: () => { resetTrial(state); say("回到棋谱。"); render(); } }, "回到棋谱");
+  const exitBtn = h("button", { type: "button", onclick: () => { say(""); onExit(); } }, "退出试下");
+  function render() {
+    hint.textContent = `试下：现在轮到${COLOR_ZH[sideToMove(state)]}（你自己下黑白）`;
+    undoBtn.disabled = state.moves.length === 0;
+    drawView({ position: positionOf(state), last: state.last });
+  }
+  return {
+    node: h("div", { class: "trial" },
+      hint,
+      h("div", { class: "trial-controls" }, undoBtn, passBtn, backBtn, exitBtn),
+      msg),
+    render,
+    tap(e) {
+      const res = tryPlay(state, pointFromEvent(svg, e, game.board));
+      if (!res.ok) { say(TRIAL_REASON[res.reason] || "不能下这里"); return; }
+      say(res.captured.length ? `提了 ${res.captured.length} 子。` : "");
+      render();
+    },
+  };
+}
+
 // Whole game, move by move, with the 形势 view of each position.
 export function replayBoard(data) {
   const game = data.game;
@@ -110,10 +157,46 @@ export function replayBoard(data) {
   slider.addEventListener("input", () => go(Number(slider.value)));
   prevBtn.addEventListener("click", () => go(move - 1));
   nextBtn.addEventListener("click", () => go(move + 1));
+  let trial = null;
+  const trialSlot = h("div", { class: "trial-slot" });
+  trialSlot.hidden = true;
+  const trialBtn = h("button", { class: "toggle", type: "button", "aria-pressed": "false" }, "试下");
+
+  function enterTrial() {
+    if (trial) return;
+    trial = trialBox({
+      game, baseMove: move, svg,
+      drawView: (view) => draw(svg, view),
+      onExit: exitTrial,
+    });
+    trialSlot.replaceChildren(trial.node);
+    trialSlot.hidden = false;
+    trialBtn.classList.add("active");
+    trialBtn.setAttribute("aria-pressed", "true");
+    slider.disabled = prevBtn.disabled = nextBtn.disabled = true;
+    bar.node.hidden = true;
+    svg.classList.add("trial-on");
+    trial.render();
+  }
+  function exitTrial() {
+    trial = null;
+    trialSlot.replaceChildren();
+    trialSlot.hidden = true;
+    trialBtn.classList.remove("active");
+    trialBtn.setAttribute("aria-pressed", "false");
+    slider.disabled = false;
+    bar.node.hidden = false;
+    svg.classList.remove("trial-on");
+    render();
+  }
+  trialBtn.addEventListener("click", enterTrial);
+  svg.addEventListener("click", (e) => { if (trial) trial.tap(e); });
+  bar.node.append(trialBtn);
+
   let touchX = null;
-  svg.addEventListener("touchstart", (e) => { touchX = e.touches[0].clientX; }, { passive: true });
+  svg.addEventListener("touchstart", (e) => { if (!trial) touchX = e.touches[0].clientX; }, { passive: true });
   svg.addEventListener("touchend", (e) => {
-    if (touchX === null) return;
+    if (trial || touchX === null) return;
     const dx = e.changedTouches[0].clientX - touchX;
     touchX = null;
     if (Math.abs(dx) > 40) go(move + (dx < 0 ? 1 : -1));
@@ -121,11 +204,12 @@ export function replayBoard(data) {
   render();
   const section = h("section", { class: "replay" },
     h("h2", {}, "整盘棋"),
-    h("p", { class: "legend" }, "拖动滑块看每一手；点“形势”看 AI 估计的每块地归谁。"),
+    h("p", { class: "legend" }, "拖动滑块看每一手；点“试下”自己摆摆看；点“形势”看 AI 估计的每块地归谁。"),
     h("div", { class: "board-wrap" }, svg,
-      h("div", { class: "scrub" }, prevBtn, slider, nextBtn), label, bar.node));
+      h("div", { class: "scrub" }, prevBtn, slider, nextBtn), label, bar.node, trialSlot));
   section.goTo = go;
   section.showSituation = bar.set;
+  section.startTrial = enterTrial;
   return section;
 }
 
@@ -150,13 +234,42 @@ export function keyPointCard(data, k, opts = {}) {
   const lineBtns = k.lines.map((line, i) =>
     h("button", { class: "line", type: "button", onclick: () => selectLine(i) }, line.name));
   const bar = situationBar(() => render());
+  const trialBtn = opts.trial ? h("button", { class: "toggle", type: "button" }, "试下") : null;
+  const trialSlot = h("div", { class: "trial-slot" });
+  trialSlot.hidden = true;
+  let trial = null;
   const controls = h("div", { class: "controls", hidden: "" },
     h("div", { class: "lines" }, lineBtns, resetBtn),
     h("div", { class: "stepper" }, prevBtn, stepLabel, nextBtn),
-    bar.node);
+    bar.node,
+    trialBtn);
   const feedback = h("p", { class: "feedback", hidden: "" });
 
+  function enterTrial() {
+    if (trial) return;
+    trial = trialBox({
+      game, baseMove: k.position.moveIndex, svg,
+      drawView: (view) => draw(svg, view),
+      onExit: exitTrial,
+    });
+    trialSlot.replaceChildren(trial.node);
+    trialSlot.hidden = false;
+    controls.hidden = true;
+    svg.classList.add("trial-on");
+    trial.render();
+  }
+  function exitTrial() {
+    trial = null;
+    trialSlot.replaceChildren();
+    trialSlot.hidden = true;
+    controls.hidden = false;
+    svg.classList.remove("trial-on");
+    render();
+  }
+  trialBtn?.addEventListener("click", enterTrial);
+
   function render() {
+    if (trial) { trial.render(); return; }
     let view, lead = null, territory = null;
     if (state.mode === "question") {
       view = { position: base, last: prevMove?.[1], guess: state.guess };
@@ -218,9 +331,9 @@ export function keyPointCard(data, k, opts = {}) {
   nextBtn.addEventListener("click", () => step(1));
 
   let touchX = null;
-  svg.addEventListener("touchstart", (e) => { touchX = e.touches[0].clientX; }, { passive: true });
+  svg.addEventListener("touchstart", (e) => { if (!trial) touchX = e.touches[0].clientX; }, { passive: true });
   svg.addEventListener("touchend", (e) => {
-    if (touchX === null || state.mode !== "answer") return;
+    if (trial || touchX === null || state.mode !== "answer") return;
     const dx = e.changedTouches[0].clientX - touchX;
     touchX = null;
     if (Math.abs(dx) > 40) step(dx < 0 ? 1 : -1);
@@ -242,6 +355,7 @@ export function keyPointCard(data, k, opts = {}) {
       k.explain.tip ? h("p", { class: "tip" }, h("b", {}, "下次先看："), k.explain.tip) : null));
 
   details.addEventListener("toggle", () => {
+    if (!details.open && trial) exitTrial();
     state.mode = details.open ? "answer" : "question";
     summary.textContent = details.open ? "收起答案" : "看答案";
     controls.hidden = !details.open;
@@ -250,6 +364,7 @@ export function keyPointCard(data, k, opts = {}) {
   });
 
   svg.addEventListener("click", (e) => {
+    if (trial) { trial.tap(e); return; }
     if (state.mode !== "question") return;
     const p = pointFromEvent(svg, e, game.board);
     if (!p || base.stones.has(p)) return;
@@ -281,7 +396,7 @@ export function keyPointCard(data, k, opts = {}) {
       h("span", { class: `kind ${k.kind}` }, `${kind.icon} ${kind.label}`),
       h("h3", {}, opts.heading ?? `第 ${k.move} 手：`, richText(k.title))),
     h("div", { class: "card-body" },
-      h("div", { class: "board-wrap" }, svg, controls),
+      h("div", { class: "board-wrap" }, svg, trialSlot, controls),
       h("div", { class: "text" },
         h("p", { class: "question" },
           k.kind === "good" ? `轮到你下（${toMove}），这里有一手好棋，你能找到吗？` : `轮到你下（${toMove}），你会下哪里？`),
