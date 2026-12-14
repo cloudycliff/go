@@ -24,11 +24,11 @@ export function h(tag, attrs, ...children) {
 // Marks and letters are shown in a pill so they stand out in sentences.
 export function richText(text) {
   const out = [];
-  const re = /([▲△■□✕]|(?<![A-Za-z])[AB](?![A-Za-z]))/g;
+  const re = /([▲△■□✕]|(?<![A-Za-z])[A-E](?![A-Za-z]))/g;
   let last = 0;
   for (const m of text.matchAll(re)) {
     if (m.index > last) out.push(text.slice(last, m.index));
-    const cls = m[0] === "✕" ? "played" : m[0] === "A" ? "recommended" : m[0] === "B" ? "alt" : "group";
+    const cls = m[0] === "✕" ? "played" : m[0] === "A" ? "recommended" : "ABCDE".includes(m[0]) ? "alt" : "group";
     out.push(h("span", { class: `pill ${cls}` }, m[0]));
     last = m.index + m[0].length;
   }

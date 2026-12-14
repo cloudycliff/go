@@ -190,9 +190,12 @@ button.primary { background: var(--blue); color: #fff; border-color: var(--blue)
 .board .last.on-black { stroke: #fff; }
 .board .last.on-white { stroke: #222; }
 .board .cross line { stroke: var(--red); stroke-width: 1.3; stroke-linecap: round; }
-.board .badge { stroke: none; }
+/* Letters on empty points are labels, not stones: every role gets a colour of its own, so no
+   marker can fall back to SVG's default black (it used to read as a black stone), and the ring
+   lifts the chip off the wood. */
+.board .badge { stroke: var(--card); stroke-width: 0.5; fill: #5f6670; }
 .board .badge.recommended, .board .badge.played_good { fill: var(--green); }
-.board .badge.ai_best, .board .badge.common { fill: var(--blue); }
+.board .badge.ai_best, .board .badge.common, .board .badge.alternative { fill: var(--blue); }
 .board text { font: 700 5.2px -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif; text-anchor: middle; dominant-baseline: central; }
 .board text.on-badge { fill: #fff; }
 .board text.on-black { fill: #fff; }

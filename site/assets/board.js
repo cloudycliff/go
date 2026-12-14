@@ -211,7 +211,9 @@ export function draw(svg, view) {
       continue;
     }
     if (!view.position.stones.has(p)) {
-      el("circle", { cx: at(x), cy: at(y), r: 4.1, class: `badge ${m.role}` }, svg);
+      // A labelled chip, kept smaller than a stone (r 0.47) and never in stone colours;
+      // the fill comes from the marker's role (see style.css).
+      el("circle", { cx: at(x), cy: at(y), r: 3.6, class: `badge ${m.role || "alternative"}` }, svg);
       textOn(p, m.label, "label on-badge");
     } else {
       textOn(p, m.label, `label ${onColor(p)}`);
