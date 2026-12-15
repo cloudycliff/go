@@ -332,3 +332,16 @@
 - 手机测试：`.cache/serve_lan.py` 绑定 0.0.0.0:8768，局域网地址
   `http://192.168.120.68:8768/game.html?id=...&move=60&trial=1`。手机需同一 Wi-Fi；Windows 防火墙可能拦截。
 - 待办：手机/iPad Safari 实测；决定线上模型托管（Pages 仓库、R2 或 Cloudflare 静态资源），再做 WebGPU 优化。
+
+## 看形势上线（站点托管）
+
+- 模型和 ORT 随站点托管：`site/models/b6.onnx`（4.1 MB）、`site/vendor/ort/`（约 15 MB：
+  `ort.wasm.min.js`、`ort-wasm-simd-threaded.mjs/.wasm`），两份许可证一并入库。
+  `.gitignore` 的 `models/` 改成 `/models/`，否则 `site/models` 也会被忽略。
+- ORT 用 `ort.wasm.min.js`，不用 `ort.min.js`：后者会去加载 29 MB 的 JSEP wasm，超过 Pages
+  单文件 25 MB 限制，部署会失败。纯 WASM 入口只加载 15 MB 的 SIMD wasm。
+- 回到棋谱（试下还没落子）时直接复用 `data.territory` 里的字符串，不跑模型；只有摆了子才计算。
+- 线上验证（https://gogoreview.pages.dev/）：模型、ORT、worker 全部 200；无头 Chrome 打开
+  `game.html?id=...&move=60&trial=1`，点“看形势”无报错；回到棋谱 3 ms，落子后首次 6.5 秒
+  （含 4 MB 模型 + 15 MB ORT 下载），之后按局面缓存。本地同一操作 326 ms。
+- 可选优化：进入试下时预取模型（会提前花 19 MB 流量）；换 WebGPU；手机/平板首次使用的等待提示。
