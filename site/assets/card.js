@@ -103,25 +103,57 @@ function trialBox({ game, baseMove, svg, drawView, onExit }) {
     clearTimeout(timer);
     if (text) timer = setTimeout(() => { msg.hidden = true; }, 4000);
   };
-  const undoBtn = h("button", { type: "button", onclick: () => { if (undoTrial(state)) { say(""); render(); } } }, "悔棋");
-  const passBtn = h("button", { type: "button", onclick: () => { passMove(state); say("停一手。"); render(); } }, "停一手");
-  const backBtn = h("button", { type: "button", onclick: () => { resetTrial(state); say("回到棋谱。"); render(); } }, "回到棋谱");
+  const undoBtn = h("button", { type: "button", onclick: () => { if (undoTrial(state)) { say(""); clearTerritory(); render(); } } }, "悔棋");
+  const passBtn = h("button", { type: "button", onclick: () => { passMove(state); say("停一手。"); clearTerritory(); render(); } }, "停一手");
+  const backBtn = h("button", { type: "button", onclick: () => { resetTrial(state); say("回到棋谱。"); clearTerritory(); render(); } }, "回到棋谱");
+  const sitBtn = h("button", { type: "button", onclick: () => showSituation() }, "看形势");
+  // The model and onnxruntime-web are not in the repository yet; hide the button when the model
+  // is not served (e.g. the published site before we decide where to host it).
+  sitBtn.hidden = true;
+  fetch(new URL("../models/b6.onnx", import.meta.url), { method: "HEAD" })
+    .then((res) => { if (res.ok) sitBtn.hidden = false; })
+    .catch(() => {});
   const exitBtn = h("button", { type: "button", onclick: () => { say(""); onExit(); } }, "退出试下");
+  let territory = null;
+  let busy = false;
+  const clearTerritory = () => { territory = null; };
+
+  async function showSituation() {
+    if (busy) return;
+    busy = true;
+    sitBtn.disabled = true;
+    sitBtn.textContent = "计算中…";
+    say("");
+    try {
+      const { evaluate } = await import("./trial-onnx.js");
+      territory = await evaluate({ game, baseMove, moves: state.moves, side: sideToMove(state) });
+      say("AI 估计的地盘。");
+    } catch {
+      say("现在算不了形势，可以继续摆棋。");
+    } finally {
+      busy = false;
+      sitBtn.disabled = false;
+      sitBtn.textContent = "看形势";
+      render();
+    }
+  }
+
   function render() {
     hint.textContent = `试下：现在轮到${COLOR_ZH[sideToMove(state)]}（你自己下黑白）`;
     undoBtn.disabled = state.moves.length === 0;
-    drawView({ position: positionOf(state), last: state.last });
+    drawView({ position: positionOf(state), last: state.last, territory });
   }
   return {
     node: h("div", { class: "trial" },
       hint,
-      h("div", { class: "trial-controls" }, undoBtn, passBtn, backBtn, exitBtn),
+      h("div", { class: "trial-controls" }, undoBtn, passBtn, backBtn, sitBtn, exitBtn),
       msg),
     render,
     tap(e) {
       const res = tryPlay(state, pointFromEvent(svg, e, game.board));
       if (!res.ok) { say(TRIAL_REASON[res.reason] || "不能下这里"); return; }
       say(res.captured.length ? `提了 ${res.captured.length} 子。` : "");
+      clearTerritory();
       render();
     },
   };

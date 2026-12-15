@@ -5,3 +5,5 @@ logs/
 models/
 config.toml
 local/
+site/models/
+site/vendor/

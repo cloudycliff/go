@@ -316,3 +316,19 @@
   本次 b6 验证走的是本机引擎；ONNX 端到端验证用的是 Kaya 的 b28（r≈0.98）和随机初始化的 b6（大小/速度）。
 - 缩减特征的风险：我们的 ONNX 特征只填 0–13 平面（Kaya 的做法），b28 对照 r≈0.98 说明可行；
   b6 转成 ONNX 后要再验一次，必要时补梯子/领地平面。
+
+## 试下 v2 原型：浏览器 ONNX 形势（本地预览）
+
+- 用 KataGo 自带的 `dumponnx` 把 b6c96 文本权重导出成 ONNX：4.1 MB（`katago-v1.18.1-onnx...windows` 构建，
+  `-out` 用单横线）。输出为 `InputSpatial[1,22,19,19]`、`InputGlobal[1,19,1,1]`、`InputMask[1,1,19,19]`；
+  ownership 是卷积直出、未 tanh，数值被 scale8 折进权重，正确还原是 `sign * tanh(8 * raw)`（执黑 +1、执白 −1）。
+  和本机引擎 1 visit 对照 r=0.997（第 60 手），和 raw 400 visits 对照 r≈0.97–0.98。
+- 页面：`site/assets/trial-onnx.js`（特征编码 + Worker 调用 + 按局面缓存）、`trial-eval-worker.js`
+  （onnxruntime-web 1.31.1，WASM、单线程，`importScripts` UMD）、card.js 的试下控件新增“看形势”按钮。
+  模型不在时（线上还没托管）按钮自动隐藏。试下为空时直接用现有 `territory` 的逻辑不变；这里只处理试下局面。
+- 本地文件（git 忽略）：`site/models/b6.onnx`、`site/vendor/ort/`（ORT 的 js + wasm）。本地预览需要
+  MIME 正确的服务器（`.cache/serve.py`，已加 `.wasm`/`.onnx`/`.mjs`）。
+- 桌面无头 Chrome 实测：首次点“看形势” 328 ms（含模型和 ORT 加载），换一个局面 105 ms。
+- 手机测试：`.cache/serve_lan.py` 绑定 0.0.0.0:8768，局域网地址
+  `http://192.168.120.68:8768/game.html?id=...&move=60&trial=1`。手机需同一 Wi-Fi；Windows 防火墙可能拦截。
+- 待办：手机/iPad Safari 实测；决定线上模型托管（Pages 仓库、R2 或 Cloudflare 静态资源），再做 WebGPU 优化。
