@@ -175,6 +175,9 @@ export function replayBoard(data) {
   const slider = h("input", { type: "range", min: "0", max: String(total), value: String(total), "aria-label": "第几手" });
   const prevBtn = h("button", { class: "nav", type: "button", "aria-label": "上一手" }, "‹");
   const nextBtn = h("button", { class: "nav", type: "button", "aria-label": "下一手" }, "›");
+  const LEGEND_NORMAL = "拖动滑块看每一手；点“试下”自己摆摆看；点“形势”看 AI 估计的每块地归谁。";
+  const legend = h("p", { class: "legend" }, LEGEND_NORMAL);
+  const LEGEND_TRIAL = "点空点落子，自己下黑白；点“看形势”看 AI 估计的地盘。";
   const label = h("p", { class: "move-no" });
   const scrub = h("div", { class: "scrub" }, prevBtn, slider, nextBtn);
   const bar = situationBar(() => render());
@@ -214,6 +217,7 @@ export function replayBoard(data) {
     slider.disabled = prevBtn.disabled = nextBtn.disabled = true;
     scrub.hidden = true;
     label.hidden = true;
+    legend.textContent = LEGEND_TRIAL;
     bar.node.hidden = true;
     svg.classList.add("trial-on");
     trial.render();
@@ -227,6 +231,7 @@ export function replayBoard(data) {
     slider.disabled = false;
     scrub.hidden = false;
     label.hidden = false;
+    legend.textContent = LEGEND_NORMAL;
     bar.node.hidden = false;
     svg.classList.remove("trial-on");
     render();
@@ -246,7 +251,7 @@ export function replayBoard(data) {
   render();
   const section = h("section", { class: "replay" },
     h("h2", {}, "整盘棋"),
-    h("p", { class: "legend" }, "拖动滑块看每一手；点“试下”自己摆摆看；点“形势”看 AI 估计的每块地归谁。"),
+    legend,
     h("div", { class: "board-wrap" }, svg,
       scrub, label, bar.node, trialSlot));
   section.goTo = go;
