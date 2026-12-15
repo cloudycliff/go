@@ -295,3 +295,16 @@
   页面停在"加载中……"。本地预览要用返回 `text/javascript` 的静态服务器（本次用 `.cache/serve.py`，
   未入库）。发布到 Pages 不受影响。
 - 下一步：请孩子在 iPad 上试几盘，确认点板、悔棋、翻手不冲突；v2 开工前先做对比实验。
+
+## 试下 v2：浏览器 ONNX 实验（Kaya 启发）
+
+- 参考 `kaya-go/kaya`（AGPL-3.0，只借思路）：把 KataGo 网络导出成 ONNX，用 `onnxruntime-web` 在 Web Worker 里
+  推理（WebGPU 优先、WASM 兜底）；ownership 直接来自网络输出头，`numVisits=1` 就是一次前向。
+  它的 b28 网络 fp16 约 140 MB / int8 约 75 MB，但它同时做胜率、推荐点和整盘分析；我们只要形势图。
+- 实验（本机，未入库）：用 Kaya 导出的 b28 uint8 ONNX 做单次前向，特征按 KataGo `fillRowV7` 实现
+  0–13 平面 + 19 个全局量。和 `raw/` 里 400 visits 的 ownership 对比：非空局面 r = 0.980–0.997，
+  平均逐点差 0.025–0.068，地盘边界一致；空盘那一手 r 无意义。
+- 耗时与大小：本机 CPU 单次前向 b28 uint8 为 123 ms；随机初始化的 b6c96 导出 ONNX 3.9 MB、12.5 ms。
+- 结论：v2 走 B′（浏览器里 ONNX 单次前向），不需要家里电脑常开、隧道、令牌。下一步做浏览器原型，
+  并用训练好的小网络（b6/b10）重复对照，确认地图质量。
+- 实验脚本在 `.cache/onnx-exp/`（git 忽略），包括特征编码和对照脚本；模型只在本地实验用，不发布。
