@@ -109,7 +109,7 @@ function startWorker() {
     worker.onerror = (e) => reject(new Error(e.message || "worker error"));
     worker.postMessage({
       type: "init",
-      ortUrl: new URL("../vendor/ort/ort.min.js", import.meta.url).href,
+      ortUrl: new URL("../vendor/ort/ort.wasm.min.js", import.meta.url).href,
       wasmPath: new URL("../vendor/ort/", import.meta.url).href,
       modelUrl: new URL("../models/b6.onnx", import.meta.url).href,
     });

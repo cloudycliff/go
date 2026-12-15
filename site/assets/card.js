@@ -91,7 +91,7 @@ const TRIAL_REASON = {
 };
 
 // "试下": the child plays both colours from a position. v1 has no engine, so it only draws stones.
-function trialBox({ game, baseMove, svg, drawView, onExit }) {
+function trialBox({ game, baseMove, svg, drawView, onExit, baseTerritory }) {
   const state = createTrial(game, baseMove);
   const hint = h("p", { class: "trial-hint" });
   const from = baseMove > 0 ? `第 ${baseMove} 手` : "开局";
@@ -127,10 +127,15 @@ function trialBox({ game, baseMove, svg, drawView, onExit }) {
     sitBtn.textContent = "计算中…";
     say("");
     try {
-      const { evaluate, isReady } = await import("./trial-onnx.js");
-      if (!isReady()) say("第一次要加载模型，稍等几秒…");
-      territory = await evaluate({ game, baseMove, moves: state.moves, side: sideToMove(state) });
-      say("AI 估计的地盘。");
+      if (state.moves.length === 0 && baseTerritory) {
+        territory = baseTerritory;
+        say("这是棋谱里的形势。");
+      } else {
+        const { evaluate, isReady } = await import("./trial-onnx.js");
+        if (!isReady()) say("第一次要加载模型，稍等几秒…");
+        territory = await evaluate({ game, baseMove, moves: state.moves, side: sideToMove(state) });
+        say("AI 估计的地盘。");
+      }
     } catch {
       say("现在算不了形势，可以继续摆棋。");
     } finally {
@@ -209,6 +214,7 @@ export function replayBoard(data) {
       game, baseMove: move, svg,
       drawView: (view) => draw(svg, view),
       onExit: exitTrial,
+      baseTerritory: data.territory?.[move],
     });
     trialSlot.replaceChildren(trial.node);
     trialSlot.hidden = false;
@@ -298,6 +304,7 @@ export function keyPointCard(data, k, opts = {}) {
       game, baseMove: k.position.moveIndex, svg,
       drawView: (view) => draw(svg, view),
       onExit: exitTrial,
+      baseTerritory: data.territory?.[k.position.moveIndex],
     });
     trialSlot.replaceChildren(trial.node);
     trialSlot.hidden = false;
