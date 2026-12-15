@@ -94,6 +94,8 @@ const TRIAL_REASON = {
 function trialBox({ game, baseMove, svg, drawView, onExit }) {
   const state = createTrial(game, baseMove);
   const hint = h("p", { class: "trial-hint" });
+  const from = baseMove > 0 ? `第 ${baseMove} 手` : "开局";
+  const note = h("p", { class: "trial-note" }, `从${from}开始试下；着法不会保存，退出后回到棋谱。`);
   const msg = h("p", { class: "trial-msg" });
   msg.hidden = true;
   let timer = null;
@@ -125,7 +127,8 @@ function trialBox({ game, baseMove, svg, drawView, onExit }) {
     sitBtn.textContent = "计算中…";
     say("");
     try {
-      const { evaluate } = await import("./trial-onnx.js");
+      const { evaluate, isReady } = await import("./trial-onnx.js");
+      if (!isReady()) say("第一次要加载模型，稍等几秒…");
       territory = await evaluate({ game, baseMove, moves: state.moves, side: sideToMove(state) });
       say("AI 估计的地盘。");
     } catch {
@@ -139,13 +142,14 @@ function trialBox({ game, baseMove, svg, drawView, onExit }) {
   }
 
   function render() {
-    hint.textContent = `试下：现在轮到${COLOR_ZH[sideToMove(state)]}（你自己下黑白）`;
+    hint.textContent = `试下中 · 现在轮到${COLOR_ZH[sideToMove(state)]}（你自己下黑白）`;
     undoBtn.disabled = state.moves.length === 0;
     drawView({ position: positionOf(state), last: state.last, territory });
   }
   return {
     node: h("div", { class: "trial" },
       hint,
+      note,
       h("div", { class: "trial-controls" }, undoBtn, passBtn, backBtn, sitBtn, exitBtn),
       msg),
     render,
@@ -172,9 +176,11 @@ export function replayBoard(data) {
   const prevBtn = h("button", { class: "nav", type: "button", "aria-label": "上一手" }, "‹");
   const nextBtn = h("button", { class: "nav", type: "button", "aria-label": "下一手" }, "›");
   const label = h("p", { class: "move-no" });
+  const scrub = h("div", { class: "scrub" }, prevBtn, slider, nextBtn);
   const bar = situationBar(() => render());
 
   function render() {
+    if (trial) { trial.render(); return; }
     const pos = positionAt(game, move);
     const territory = bar.isOn() ? data.territory?.[move] : null;
     draw(svg, { position: pos, last: game.moves[move - 1]?.[1], territory });
@@ -206,6 +212,8 @@ export function replayBoard(data) {
     trialBtn.classList.add("active");
     trialBtn.setAttribute("aria-pressed", "true");
     slider.disabled = prevBtn.disabled = nextBtn.disabled = true;
+    scrub.hidden = true;
+    label.hidden = true;
     bar.node.hidden = true;
     svg.classList.add("trial-on");
     trial.render();
@@ -217,6 +225,8 @@ export function replayBoard(data) {
     trialBtn.classList.remove("active");
     trialBtn.setAttribute("aria-pressed", "false");
     slider.disabled = false;
+    scrub.hidden = false;
+    label.hidden = false;
     bar.node.hidden = false;
     svg.classList.remove("trial-on");
     render();
@@ -238,7 +248,7 @@ export function replayBoard(data) {
     h("h2", {}, "整盘棋"),
     h("p", { class: "legend" }, "拖动滑块看每一手；点“试下”自己摆摆看；点“形势”看 AI 估计的每块地归谁。"),
     h("div", { class: "board-wrap" }, svg,
-      h("div", { class: "scrub" }, prevBtn, slider, nextBtn), label, bar.node, trialSlot));
+      scrub, label, bar.node, trialSlot));
   section.goTo = go;
   section.showSituation = bar.set;
   section.startTrial = enterTrial;

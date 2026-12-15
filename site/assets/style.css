@@ -35,6 +35,9 @@
 
 * { box-sizing: border-box; }
 
+/* `hidden` must win over the flex/grid display rules used by the controls. */
+[hidden] { display: none !important; }
+
 body {
   margin: 0;
   background: var(--bg);
@@ -213,4 +216,5 @@ button.primary { background: var(--blue); color: #fff; border-color: var(--blue)
 .trial { margin-top: 10px; }
 .trial-hint { font-weight: 700; margin: 6px 0; }
 .trial-controls { display: flex; flex-wrap: wrap; gap: 8px; }
+.trial-note { color: var(--muted); font-size: 0.85rem; margin: 4px 0 0; }
 .trial-msg { color: var(--muted); font-size: 0.9rem; margin: 6px 0 0; }

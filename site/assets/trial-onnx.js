@@ -91,6 +91,7 @@ function toTerritory(own) {
 }
 
 let workerPromise = null;
+let ready = false;
 let seq = 0;
 const pending = new Map();
 const cache = new Map();
@@ -119,7 +120,13 @@ async function getWorker() {
   if (!workerPromise) {
     workerPromise = startWorker().catch((err) => { workerPromise = null; throw err; });
   }
-  return workerPromise;
+  const worker = await workerPromise;
+  ready = true;
+  return worker;
+}
+
+export function isReady() {
+  return ready;
 }
 
 // Returns the 361-letter territory string for the trial position (a..s, j = nobody).
