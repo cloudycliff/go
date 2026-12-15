@@ -109,9 +109,9 @@ function startWorker() {
     worker.onerror = (e) => reject(new Error(e.message || "worker error"));
     worker.postMessage({
       type: "init",
-      ortUrl: new URL("../vendor/ort/ort.wasm.min.js", import.meta.url).href,
-      wasmPath: new URL("../vendor/ort/", import.meta.url).href,
-      modelUrl: new URL("../models/b6.onnx", import.meta.url).href,
+      ortUrl: new URL("../vendor/ort/1.31.1/ort.wasm.min.js", import.meta.url).href,
+      wasmPath: new URL("../vendor/ort/1.31.1/", import.meta.url).href,
+      modelUrl: new URL("../models/b6-v1.onnx", import.meta.url).href,
     });
   });
 }
@@ -127,6 +127,15 @@ async function getWorker() {
 
 export function isReady() {
   return ready;
+}
+
+// Starts loading the worker, onnxruntime and the model without blocking the page. Called while the
+// page is idle, and skipped when the connection asks us to save data or is slow.
+export function prefetch() {
+  if (typeof navigator === "undefined" || navigator.onLine === false) return;
+  const conn = navigator.connection;
+  if (conn && (conn.saveData || /(^|-)2g$|^3g$/.test(conn.effectiveType || ""))) return;
+  getWorker().catch(() => {});
 }
 
 // Returns the 361-letter territory string for the trial position (a..s, j = nobody).

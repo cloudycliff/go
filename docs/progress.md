@@ -326,7 +326,7 @@
 - 页面：`site/assets/trial-onnx.js`（特征编码 + Worker 调用 + 按局面缓存）、`trial-eval-worker.js`
   （onnxruntime-web 1.31.1，WASM、单线程，`importScripts` UMD）、card.js 的试下控件新增“看形势”按钮。
   模型不在时（线上还没托管）按钮自动隐藏。试下为空时直接用现有 `territory` 的逻辑不变；这里只处理试下局面。
-- 本地文件（git 忽略）：`site/models/b6.onnx`、`site/vendor/ort/`（ORT 的 js + wasm）。本地预览需要
+- 本地文件（git 忽略）：`site/models/b6-v1.onnx`、`site/vendor/ort/1.31.1/`（ORT 的 js + wasm）。本地预览需要
   MIME 正确的服务器（`.cache/serve.py`，已加 `.wasm`/`.onnx`/`.mjs`）。
 - 桌面无头 Chrome 实测：首次点“看形势” 328 ms（含模型和 ORT 加载），换一个局面 105 ms。
 - 手机测试：`.cache/serve_lan.py` 绑定 0.0.0.0:8768，局域网地址
@@ -335,7 +335,7 @@
 
 ## 看形势上线（站点托管）
 
-- 模型和 ORT 随站点托管：`site/models/b6.onnx`（4.1 MB）、`site/vendor/ort/`（约 15 MB：
+- 模型和 ORT 随站点托管：`site/models/b6-v1.onnx`（4.1 MB）、`site/vendor/ort/1.31.1/`（约 15 MB：
   `ort.wasm.min.js`、`ort-wasm-simd-threaded.mjs/.wasm`），两份许可证一并入库。
   `.gitignore` 的 `models/` 改成 `/models/`，否则 `site/models` 也会被忽略。
 - ORT 用 `ort.wasm.min.js`，不用 `ort.min.js`：后者会去加载 29 MB 的 JSEP wasm，超过 Pages
@@ -345,3 +345,16 @@
   `game.html?id=...&move=60&trial=1`，点“看形势”无报错；回到棋谱 3 ms，落子后首次 6.5 秒
   （含 4 MB 模型 + 15 MB ORT 下载），之后按局面缓存。本地同一操作 326 ms。
 - 可选优化：进入试下时预取模型（会提前花 19 MB 流量）；换 WebGPU；手机/平板首次使用的等待提示。
+
+## 看形势的下载与缓存优化
+
+- 版本化：模型改为 `site/models/b6-v1.onnx`，ORT 放进 `site/vendor/ort/1.31.1/`；
+  `site/_headers` 给 `/models/*` 和 `/vendor/ort/*` 加
+  `Cache-Control: public, max-age=31536000, immutable`。以后换模型/ORT 要换文件名或目录名，
+  否则旧缓存不会更新。
+- 预取：`game.html` 首屏后用 `requestIdleCallback`（3 秒超时兜底）导入 `trial-onnx.js` 并调用
+  `prefetch()`；`navigator.connection.saveData`、2G/3G、离线时跳过；失败静默。Worker 在后台
+  加载 ORT 和模型，点“看形势”时直接复用。
+- 实测（本地，禁用缓存）：页面打开后约 1.5 秒 `isReady()` 为真；点“看形势”从 326 ms 降到 56 ms。
+- 线上首次传输约 7.8 MB（模型 4.13 MB 未压缩 + ORT wasm br 后 3.55 MB），不是 19 MB。
+- 线上缓存头在部署后验证（见下一条提交记录）。

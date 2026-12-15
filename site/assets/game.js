@@ -61,6 +61,11 @@ async function main() {
     target.openAt(line, params.has("step") ? Number(params.get("step")) : null);
     if (!params.has("noscroll")) target.scrollIntoView({ block: "start" });
   }
+
+  // Warm the situation model while the child is reading. prefetch() skips save-data and 2G/3G.
+  const warm = () => import("./trial-onnx.js").then((m) => m.prefetch()).catch(() => {});
+  if (typeof window.requestIdleCallback === "function") window.requestIdleCallback(warm, { timeout: 3000 });
+  else setTimeout(warm, 1500);
 }
 
 main();

@@ -112,7 +112,7 @@ function trialBox({ game, baseMove, svg, drawView, onExit, baseTerritory }) {
   // The model and onnxruntime-web are not in the repository yet; hide the button when the model
   // is not served (e.g. the published site before we decide where to host it).
   sitBtn.hidden = true;
-  fetch(new URL("../models/b6.onnx", import.meta.url), { method: "HEAD" })
+  fetch(new URL("../models/b6-v1.onnx", import.meta.url), { method: "HEAD" })
     .then((res) => { if (res.ok) sitBtn.hidden = false; })
     .catch(() => {});
   const exitBtn = h("button", { type: "button", onclick: () => { say(""); onExit(); } }, "退出试下");
