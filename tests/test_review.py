@@ -200,6 +200,15 @@ def _board(*stones):
     return b
 
 
+def own(points, value, size=19):
+    """An ownership array (Black positive) with `value` on the given points and 0 elsewhere."""
+    arr = [0.0] * (size * size)
+    for p in points:
+        x, y = sgf_to_xy(p, size)
+        arr[y * size + x] = value
+    return arr
+
+
 class WhyFactsTest(unittest.TestCase):
     def test_connects_two_student_groups(self):
         # Black dd-de and dg-dh: "df" touches both; "ef" touches neither.
@@ -262,6 +271,103 @@ class WhyFactsTest(unittest.TestCase):
         labels = [k.mark_group({(i, 0), (i, 1)}, True) for i in (0, 3, 6)]
         self.assertEqual(labels, ["▲", "■", None])
         self.assertIsNone(k.group_fact("refute_capture", {(9, 0), (9, 1)}, True, count=2))
+
+    def test_near_group_survives_the_best_reply(self):
+        # Black aa-ba has 2 liberties; Black at bb makes 3. White's best answer far away.
+        b = _board(("B", "aa"), ("B", "ba"), ("W", "ab"))
+        k = facts.KeyFacts()
+        facts.near_group(k, b, "bb", "B", reply="pp")
+        f = next(f for f in k.facts if f["type"] == "rec_near_group")
+        self.assertEqual((f["liberties"], f["libertiesAfter"]), (2, 3))
+        self.assertEqual(f["libertiesAfterReply"], 3)
+        self.assertTrue(f["replyFar"])
+        text = narrate_template.near_group_text(f)
+        self.assertIn("紧不了", text)
+        self.assertNotRegex(text, r"[A-T]\d")
+        # A reply touching the group's liberties: no promise that it is safe.
+        k = facts.KeyFacts()
+        facts.near_group(k, b, "bb", "B", reply="cb")
+        f = next(f for f in k.facts if f["type"] == "rec_near_group")
+        self.assertFalse(f.get("replyFar"))
+        self.assertNotIn("紧不了", narrate_template.near_group_text(f))
+
+    def test_rec_revives_a_dead_group(self):
+        b = _board(("B", "aa"), ("B", "ba"))
+        k = facts.KeyFacts()
+        facts.rec_revives(k, b, "ca", own(["aa", "ba"], -0.9), own(["aa", "ba"], 0.8), "B", 19)
+        f = next(f for f in k.facts if f["type"] == "rec_revives")
+        self.assertEqual((f["mark"], f["count"], f["pointMark"]), ("▲", 2, "A"))
+        self.assertIn("救回来", narrate_template.why_text(f))
+        # A group that is already safe after the move played is not "rescued" by A.
+        k = facts.KeyFacts()
+        facts.rec_revives(k, b, "ca", own(["aa", "ba"], 0.2), own(["aa", "ba"], 0.8), "B", 19)
+        self.assertFalse(k.has("rec_revives"))
+
+    def test_rec_area_holds_a_region(self):
+        b = _board(("B", "aa"))
+        probe = own(["bb", "cc", "dd", "ee", "ff"], 0.9)
+        k = facts.KeyFacts()
+        facts.rec_area(k, b, "jj", [0.0] * 361, probe, "B", 19)
+        f = next(f for f in k.facts if f["type"] == "rec_area")
+        self.assertEqual((f["region"], f["count"], f["mark"]), ("左上", 5, "A"))
+        text = narrate_template.why_text(f)
+        self.assertIn("你的地", text)
+        self.assertNotRegex(text, r"[A-T]\d")
+        # The same region already told as lost by the move played is not repeated for A.
+        k = facts.KeyFacts()
+        facts.rec_area(k, b, "jj", [0.0] * 361, probe, "B", 19, avoid_regions={"左上"})
+        self.assertFalse(k.has("rec_area"))
+
+    def test_a_rescues_the_group_that_dies(self):
+        b = _board(("B", "aa"), ("B", "ba"))
+        before = resp([("ca", 2.0, 400, ["ca"]), ("pp", -3.0, 100, [])], 2.0,
+                      ownership=own(["aa", "ba"], -0.6))
+        after = resp([("ca", -3.0, 400, ["ca"])], -3.0, current="W",
+                     ownership=own(["aa", "ba"], -0.9))
+        probe = resp([("pp", -1.0, 400, [])], -1.0, current="W",
+                     ownership=own(["aa", "ba"], 0.8))
+        after_board = b.copy()
+        after_board.play_sgf("B", "pp")
+        k = facts.mistake_facts(
+            kind="mistake", student="B", size=19, number=80, played="pp", move_loss=5.0, severity="mistake",
+            segment_moves=1, segment_loss=5.0, before_board=b, after_board=after_board,
+            before=before, after=after, peer_policy=None, probe_a=probe,
+        )
+        self.assertTrue(k.has("rec_revives"))
+        self.assertEqual(k.category, "life_death")
+        text = " ".join(narrate_template.explain("mistake", k.category, k.facts, k.recommended)["template"])
+        self.assertIn("救回来", text)
+        self.assertNotRegex(text, r"[A-T]\d")
+
+    def test_near_group_with_a_pass_reply(self):
+        b = _board(("B", "aa"), ("B", "ba"), ("W", "ab"))
+        k = facts.KeyFacts()
+        facts.near_group(k, b, "bb", "B", reply="tt")  # a pass on a 19x19 board
+        f = next(f for f in k.facts if f["type"] == "rec_near_group")
+        self.assertNotIn("libertiesAfterReply", f)
+        self.assertNotIn("replyFar", f)
+        self.assertNotIn("紧不了", narrate_template.near_group_text(f))
+
+    def test_white_view_of_revives_and_area(self):
+        b = _board(("W", "aa"), ("W", "ba"))
+        k = facts.KeyFacts()
+        # Black owns the group after ✕, White owns it once A is played.
+        facts.rec_revives(k, b, "ca", own(["aa", "ba"], 0.9), own(["aa", "ba"], -0.8), "W", 19)
+        self.assertTrue(k.has("rec_revives"))
+        k = facts.KeyFacts()
+        facts.rec_area(k, _board(), "jj", [0.0] * 361, own(["bb", "cc", "dd", "ee", "ff"], -0.9), "W", 19)
+        f = next(f for f in k.facts if f["type"] == "rec_area")
+        self.assertEqual((f["region"], f["count"]), ("左上", 5))
+
+    def test_area_flip_uses_region_words(self):
+        f = [
+            {"id": "f1", "type": "played", "mark": "✕"},
+            {"id": "f2", "type": "loss", "scoreLoss": 8, "severity": None},
+            {"id": "f3", "type": "area_flip", "region": "左下", "count": 12},
+        ]
+        out = " ".join(narrate_template.mistake("mistake", f, {"move": "A", "source": "ai"}, table=True))
+        self.assertIn("左下这块地", out)
+        self.assertNotRegex(out, r"[A-T]\d")
 
 
 class SummaryTest(unittest.TestCase):

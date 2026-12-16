@@ -43,7 +43,10 @@ def near_group_text(f: dict) -> str:
     whose = "你的" if f["owner"] == "student" else "对方的"
     text = f"{f['pointMark']} 紧挨着{whose} {f['mark']}，{f['mark']} 只剩 {f['liberties']} 口气"
     if f.get("libertiesAfter"):
-        return text + f"；下了 {f['pointMark']}，就长到 {f['libertiesAfter']} 口气。"
+        text += f"；下了 {f['pointMark']}，就长到 {f['libertiesAfter']} 口气"
+        if f.get("libertiesAfterReply") and f.get("replyFar"):
+            text += f"，对方最强的应对也紧不了它，还有 {f['libertiesAfterReply']} 口气"
+        return text + "。"
     return text + "。"
 
 
@@ -104,12 +107,16 @@ def why_text(f: dict) -> str:
         return f"假如你下的是 B，对方下一步最想下的正是 {where}。你抢先下了 A。"
     if t == "follow_up":
         return follow_up_text(f)
+    if t == "rec_revives":
+        return f"你下了 ✕ 以后，{f['mark']} 这块棋（{f['count']} 颗子）很危险；下 {f['pointMark']} 能把它救回来。"
+    if t == "rec_area":
+        return f"下 {f['mark']} 以后，{f['region']}大约 {f['count']} 个点会变成你的地。"
     return ""
 
 
 WHAT_HAPPENED = ("far_away", "opponent_wants", "refute_squeeze")
 WHY_A = ("rec_connects", "rec_cuts", "rec_atari", "rec_presses", "common_far_away", "common_opponent_wants",
-         "follow_up")
+         "follow_up", "rec_revives", "rec_area")
 
 
 def table_shown(candidates: list[dict] | None) -> bool:
@@ -161,7 +168,7 @@ def mistake(kind: str, facts: list[dict], recommended: dict, table: bool = False
         out.append(f"对方 {f['mark']} 这块棋本来可以吃掉，现在它很可能活了。")
     f = _f(facts, "area_flip")
     if f:
-        out.append(f"{f['region']}大约 {f['count']} 个点的地，变成了对方的。")
+        out.append(f"{f['region']}这块地大约 {f['count']} 个点，现在成了对方的。")
     out += [why_text(f) for f in facts if f["type"] in WHAT_HAPPENED]
     text = shape_text(facts, "✕", "A", "")
     if text:

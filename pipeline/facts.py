@@ -182,11 +182,14 @@ def _atari_groups(board: Board, color: str) -> list[set]:
     return [stones for c, stones, libs in board.groups(color) if len(libs) == 1]
 
 
-def near_group(k: KeyFacts, board: Board, point: str, student: str) -> None:
+def near_group(k: KeyFacts, board: Board, point: str, student: str, reply: str = "") -> None:
     """Why A matters, when the board shows it: A touches a group (2+ stones) short of liberties.
 
     Adds `rec_near_group` for the touching group with the fewest liberties (at most NEAR_LIBS).
     A group that A itself fills the last liberty of is a capture and is said elsewhere.
+    When A gives one of the student's groups more liberties, `libertiesAfter` records the count and
+    `reply` (the opponent's best answer to A, from the variation) adds what is left after it:
+    `libertiesAfterReply`, and `replyFar` when that answer does not touch the group at all.
     """
     xy = sgf_to_xy(point, board.size) if point else None
     if xy is None or board.get(xy) is not None:
@@ -210,10 +213,84 @@ def near_group(k: KeyFacts, board: Board, point: str, student: str) -> None:
         joined, libs_after = after.group(xy)
         if stones <= joined and len(libs_after) > len(libs):
             extra["libertiesAfter"] = len(libs_after)
+            extra.update(_reply_liberties(after, xy, joined, libs_after, reply, student))
     k.group_fact(
         "rec_near_group", stones, color == student, pointMark="A",
         owner="student" if color == student else "opponent", liberties=len(libs), count=len(stones), **extra,
     )
+
+
+def _reply_liberties(board: Board, xy, joined: set, libs_after: set, reply: str, student: str) -> dict:
+    """The group's liberties once the opponent answers A; nothing when it dies or the move is unclear."""
+    r = sgf_to_xy(reply, board.size) if reply else None
+    if r is None or board.get(r) is not None:
+        return {}
+    line = board.copy()
+    try:
+        line.play(other(student), r)
+    except ValueError:
+        return {}
+    stones, libs = line.group(xy)
+    if not stones or not libs:
+        return {}
+    return {
+        "libertiesAfterReply": len(libs),
+        "replyFar": all(distance(r, p) > 1 for p in libs_after),
+    }
+
+
+def rec_revives(k: KeyFacts, board: Board, point: str, after_own, probe_own, student: str, size: int) -> None:
+    """A saves one of the student's groups that the move played put in danger.
+
+    Compares the ownership of the position after the move played (`after_own`) with the position
+    after the recommended move (`probe_own`, the deep analysis of that position): the group looks
+    lost in the first and safe in the second, so A is what keeps it alive.
+    """
+    xy = sgf_to_xy(point, size) if point else None
+    if xy is None or board.get(xy) is not None or not after_own or not probe_own:
+        return
+    sign = 1.0 if student == "B" else -1.0
+    best = None
+    for n in board.neighbors(xy):
+        if board.get(n) != student:
+            continue
+        stones, _ = board.group(n)
+        if len(stones) < 2:
+            continue
+        dead = sum(_own(after_own, p, size, sign) for p in stones) / len(stones)
+        alive = sum(_own(probe_own, p, size, sign) for p in stones) / len(stones)
+        if dead <= FLIP_TO and alive >= SAVED_BY_BEST and (best is None or len(stones) > len(best)):
+            best = stones
+    if best:
+        k.group_fact("rec_revives", best, True, pointMark="A", count=len(best))
+
+
+def rec_area(
+    k: KeyFacts, board: Board, point: str, before_own, probe_own, student: str, size: int,
+    avoid_regions: set[str] = frozenset(),
+) -> None:
+    """The region A holds: empty points that swing towards the student once A is played.
+
+    `avoid_regions` holds regions already told by `area_flip`, so the same corner is not called
+    both lost and saved on one card.
+    """
+    xy = sgf_to_xy(point, size) if point else None
+    if xy is None or board.get(xy) is not None or not before_own or not probe_own:
+        return
+    sign = 1.0 if student == "B" else -1.0
+    points = [
+        (x, y)
+        for x in range(size)
+        for y in range(size)
+        if (x, y) not in board.stones
+        and _own(probe_own, (x, y), size, sign) - _own(before_own, (x, y), size, sign) >= AREA_DELTA
+    ]
+    if len(points) < AREA_MIN:
+        return
+    name, count = region(points)
+    if count >= AREA_MIN and name not in avoid_regions:
+        k.add("rec_area", mark="A", region=name, count=count)
+
 
 
 def shape_names(k: KeyFacts, board: Board, moves: list[tuple[str, str]], student: str) -> None:
@@ -575,8 +652,16 @@ def mistake_facts(
                 k.add("area_flip", count=count, region=name)
         k.category = category(after_board, own_before, own_after, number, move_loss, size)
     # Why A: what it does on the board, and where it is compared with ✕.
-    near_group(k, before_board, rec, student)
+    rec_reply = rec_moves[1][1] if len(rec_moves) > 1 else ""
+    near_group(k, before_board, rec, student, reply=rec_reply)
     if rec != played:
+        probe_own = (probe_a or {}).get("ownership")
+        if own_before and probe_own:
+            avoid = {f["region"] for f in k.facts if f["type"] == "area_flip"}
+            rec_area(k, before_board, rec, own_before, probe_own, student, size, avoid_regions=avoid)
+            # A refute line that already says "A saves these stones" is the stronger sentence.
+            if own_after and not k.has("best_save"):
+                rec_revives(k, before_board, rec, own_after, probe_own, student, size)
         reply = refute_moves[1][1] if len(refute_moves) > 1 else ""
         refute_squeeze(k, before_board, after_board, reply, student)
         shape_facts(k, before_board, rec, student)
@@ -584,7 +669,7 @@ def mistake_facts(
         shape_names(k, before_board, [("✕", played), ("A", rec)], student)
     close_alternatives(k, source)
     if any(k.has(t) for t in ("group_dies", "group_lives", "refute_capture", "best_capture", "atari_ignored",
-                              "rec_atari", "refute_squeeze")):
+                              "rec_atari", "refute_squeeze", "rec_revives")):
         k.category = "life_death"
 
     if peer and peer_diff is not None:
@@ -633,7 +718,7 @@ def good_facts(
         common_moves += pv_moves(opponent, probe["moveInfos"][0].get("pv", []), size)
     common_board, common_lost = replay(before_board, common_moves)
     k.lines.append({"name": "常见下法", "moves": [p for _, p in common_moves]})
-    near_group(k, before_board, played, student)
+    near_group(k, before_board, played, student, reply=good_moves[1][1] if len(good_moves) > 1 else "")
     shape_facts(k, before_board, played, student)
     where_facts(k, probe, common, played, size, prefix="common_")
     shape_names(k, before_board, [("A", played), ("B", common)], student)
@@ -664,7 +749,7 @@ def title(kind: str, k: KeyFacts) -> str:
         return "这里有一个急所"
     if kind == "missed_punish":
         return "对方给了你机会"
-    if k.has("group_dies") or k.has("refute_capture") or k.has("atari_ignored"):
+    if k.has("group_dies") or k.has("refute_capture") or k.has("atari_ignored") or k.has("rec_revives"):
         return "有一块棋危险了"
     if k.has("group_lives") or k.has("best_capture"):
         return "本来可以吃掉对方的棋"
