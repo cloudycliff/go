@@ -32,6 +32,7 @@ ALT_CLOSE = 0.5  # a candidate this close to A is just as good an answer
 # Players at the student's own level play the recommended move this often: the mistake was a slip.
 SLIP_MANY = 0.25
 SLIP_MOST = 0.5
+RARE_PEER = 0.1  # stronger players find the move this rarely: a good move they would miss too
 
 STUDENT_LABELS = ["▲", "■"]
 OPPONENT_LABELS = ["△", "□"]
@@ -681,7 +682,12 @@ def mistake_facts(
     # How often players at the student's own level find A: often means this was a slip.
     level = policy_at(level_policy, rec, size) if level_policy else 0.0
     if level >= SLIP_MANY and rec != played:
-        k.add("slip", mark="A", share="most" if level >= SLIP_MOST else "many")
+        extra = {}
+        # The same question asked of the stronger profile used for the deep pass.
+        peer_level = policy_at(peer_policy, rec, size) if peer_policy else 0.0
+        if peer_policy and peer_level >= SLIP_MANY:
+            extra["peerShare"] = "most" if peer_level >= SLIP_MOST else "many"
+        k.add("slip", mark="A", share="most" if level >= SLIP_MOST else "many", **extra)
     k.add("phase", phase=phase(number), category=k.category, move=number)
     k.title = title(kind, k)
     return k
@@ -698,6 +704,8 @@ def good_facts(
     before_board: Board,
     before: dict,
     probe: dict | None,
+    level_policy: list[float] | None = None,
+    peer_policy: list[float] | None = None,
 ) -> KeyFacts:
     """Facts for a good move: the engine's choice that players at the student's rank rarely find."""
     k = KeyFacts()
@@ -707,6 +715,11 @@ def good_facts(
     k.recommended = {"move": played, "source": "played"}
     k.add("good_move", mark="A")
     k.add("common_move", mark="B", scoreLoss=round(common_loss))
+    # The stronger profile used for the deep pass misses it too: worth remembering.
+    if peer_policy and policy_at(peer_policy, played, size) <= RARE_PEER and (
+        level_policy is None or policy_at(level_policy, played, size) <= RARE_PEER
+    ):
+        k.add("peer_rare", mark="A")
 
     info = find_move(before, played, size)
     good_pv = info.get("pv", [played]) if info else [played]

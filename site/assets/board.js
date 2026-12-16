@@ -151,6 +151,13 @@ export function draw(svg, view) {
     }
   }
 
+  // Hints from the model's policy head: dashed rings on empty points (see trial-onnx.js).
+  for (const p of view.hints || []) {
+    if (view.position.stones.has(p)) continue;
+    const [x, y] = toXY(p);
+    el("circle", { cx: at(x), cy: at(y), r: 2.7, class: "hint" }, svg);
+  }
+
   // Territory that changes hands: small squares under everything else (not with the full view).
   for (const m of view.marks || []) {
     if (m.type !== "area" || view.territory) continue;

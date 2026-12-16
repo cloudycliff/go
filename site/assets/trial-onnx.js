@@ -2,6 +2,7 @@
 // KataGo network (b6c96, exported by `katago dumponnx`) with onnxruntime-web in a Worker.
 
 import { Position } from "./board.js";
+import { rankPolicy } from "./trial-policy.js";
 
 const SIDE = 19;
 const OWN_LETTERS = "abcdefghijklmnopqrs";
@@ -104,7 +105,7 @@ function startWorker() {
       if (m.type === "ready") { resolve(worker); return; }
       if (m.type === "error") { reject(new Error(m.message)); return; }
       const job = pending.get(m.id);
-      if (job) { pending.delete(m.id); job.resolve(m.own); }
+      if (job) { pending.delete(m.id); job.resolve({ own: m.own, policy: m.policy }); }
     };
     worker.onerror = (e) => reject(new Error(e.message || "worker error"));
     worker.postMessage({
@@ -139,7 +140,19 @@ export function prefetch() {
 }
 
 // Returns the 361-letter territory string for the trial position (a..s, j = nobody).
-export async function evaluate({ game, baseMove, moves, side }) {
+export async function evaluate(options) {
+  const raw = await evaluateRaw(options);
+  return toTerritory(raw.own);
+}
+
+// The points the network likes most here (its policy head, one forward pass). Not a searched
+// best move: the page labels it an estimate. `isLegal` filters occupied, suicide and ko points.
+export async function suggestions({ game, baseMove, moves, side, isLegal, count = 3 }) {
+  const raw = await evaluateRaw({ game, baseMove, moves, side });
+  return rankPolicy(raw.policy, SIDE, isLegal, count);
+}
+
+async function evaluateRaw({ game, baseMove, moves, side }) {
   const key = `${baseMove}|${side}|${moves.map((m) => m.color + (m.point || "-")).join(",")}`;
   if (cache.has(key)) return cache.get(key);
 
@@ -152,16 +165,16 @@ export async function evaluate({ game, baseMove, moves, side }) {
 
   const worker = await getWorker();
   const id = ++seq;
-  const raw = await new Promise((resolve, reject) => {
+  const reply = await new Promise((resolve, reject) => {
     pending.set(id, { resolve, reject });
     worker.postMessage({ type: "eval", id, spatial, global, mask },
       [spatial.buffer, global.buffer, mask.buffer]);
   });
 
   const sign = side === "B" ? 1 : -1;
-  const own = new Float32Array(raw.length);
-  for (let i = 0; i < raw.length; i++) own[i] = sign * Math.tanh(OWN_SCALE * raw[i]);
-  const territory = toTerritory(own);
-  cache.set(key, territory);
-  return territory;
+  const own = new Float32Array(reply.own.length);
+  for (let i = 0; i < reply.own.length; i++) own[i] = sign * Math.tanh(OWN_SCALE * reply.own[i]);
+  const result = { own, policy: reply.policy };
+  cache.set(key, result);
+  return result;
 }

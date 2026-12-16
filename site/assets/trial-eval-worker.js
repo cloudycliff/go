@@ -23,7 +23,10 @@ self.onmessage = async (e) => {
       };
       const out = await session.run(feeds);
       const own = out.OutputOwnership.data;
-      self.postMessage({ type: "result", id: m.id, own }, [own.buffer]);
+      const policy = out.OutputPolicy.data;
+      const pass = out.OutputPolicyPass.data[0];
+      self.postMessage({ type: "result", id: m.id, own, policy, pass },
+        [own.buffer, policy.buffer]);
     }
   } catch (err) {
     self.postMessage({ type: "error", message: String((err && err.message) || err) });

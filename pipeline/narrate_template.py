@@ -202,7 +202,11 @@ def mistake(kind: str, facts: list[dict], recommended: dict, table: bool = False
     f = _f(facts, "slip")
     if f:
         who = "多数" if f["share"] == "most" else "很多"
-        out.append(f"和你水平差不多的人，{who}会下 A。这次是一时疏忽，你本来能找到的！")
+        text = f"和你水平差不多的人，{who}会下 A"
+        # "People a little stronger also play A" is said by peer_choice when it is present.
+        if f.get("peerShare") and not _f(facts, "peer_choice"):
+            text += "，比你强一点的人也" + ("多数会下这里" if f["peerShare"] == "most" else "常下这里")
+        out.append(text + "。这次是一时疏忽，你本来能找到的！")
     return out
 
 
@@ -226,6 +230,9 @@ def good(facts: list[dict]) -> list[str]:
     f = _f(facts, "rec_near_group")
     if f:
         out.append(near_group_text(f))
+    f = _f(facts, "peer_rare")
+    if f:
+        out.append("比你强一点的人也很少会下这里，说明这手确实难想。")
     out += [why_text(f) for f in facts if f["type"] in WHY_A]
     return out
 

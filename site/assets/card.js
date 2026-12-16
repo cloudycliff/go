@@ -2,8 +2,9 @@
 
 import { draw, pointFromEvent, positionAt, territoryCounts } from "./board.js";
 import {
-  createTrial, passMove, positionOf, resetTrial, sideToMove, tryPlay, undo as undoTrial,
+  canPlay, createTrial, passMove, positionOf, resetTrial, sideToMove, tryPlay, undo as undoTrial,
 } from "./trial-core.js";
+import { compareTerritories } from "./trial-compare.js";
 
 export const KIND = {
   mistake: { label: "错误", icon: "✗" },
@@ -109,16 +110,20 @@ function trialBox({ game, baseMove, svg, drawView, onExit, baseTerritory }) {
   const passBtn = h("button", { type: "button", onclick: () => { passMove(state); say("停一手。"); clearTerritory(); render(); } }, "停一手");
   const backBtn = h("button", { type: "button", onclick: () => { resetTrial(state); say("回到棋谱。"); clearTerritory(); render(); } }, "回到棋谱");
   const sitBtn = h("button", { type: "button", onclick: () => showSituation() }, "看形势");
-  // The model and onnxruntime-web are not in the repository yet; hide the button when the model
+  const guessBtn = h("button", { type: "button", onclick: () => showHints() }, "猜猜下哪");
+  // The model and onnxruntime-web are not in the repository yet; hide the buttons when the model
   // is not served (e.g. the published site before we decide where to host it).
   sitBtn.hidden = true;
+  guessBtn.hidden = true;
   fetch(new URL("../models/b6-v1.onnx", import.meta.url), { method: "HEAD" })
-    .then((res) => { if (res.ok) sitBtn.hidden = false; })
+    .then((res) => { if (res.ok) { sitBtn.hidden = false; guessBtn.hidden = false; } })
     .catch(() => {});
   const exitBtn = h("button", { type: "button", onclick: () => { say(""); onExit(); } }, "退出试下");
+  const cmp = h("p", { class: "trial-compare" });
   let territory = null;
+  let hints = [];
   let busy = false;
-  const clearTerritory = () => { territory = null; };
+  const clearOverlay = () => { territory = null; hints = []; cmp.textContent = ""; };
 
   async function showSituation() {
     if (busy) return;
@@ -130,11 +135,13 @@ function trialBox({ game, baseMove, svg, drawView, onExit, baseTerritory }) {
       if (state.moves.length === 0 && baseTerritory) {
         territory = baseTerritory;
         say("这是棋谱里的形势。");
+        cmp.textContent = "";
       } else {
         const { evaluate, isReady } = await import("./trial-onnx.js");
         if (!isReady()) say("第一次要加载模型，稍等几秒…");
         territory = await evaluate({ game, baseMove, moves: state.moves, side: sideToMove(state) });
         say("AI 估计的地盘。");
+        cmp.textContent = compareTerritories(baseTerritory, territory, game.board, game.studentColor);
       }
     } catch {
       say("现在算不了形势，可以继续摆棋。");
@@ -146,23 +153,47 @@ function trialBox({ game, baseMove, svg, drawView, onExit, baseTerritory }) {
     }
   }
 
+  async function showHints() {
+    if (busy) return;
+    busy = true;
+    guessBtn.disabled = true;
+    guessBtn.textContent = "计算中…";
+    try {
+      const { suggestions, isReady } = await import("./trial-onnx.js");
+      if (!isReady()) say("第一次要加载模型，稍等几秒…");
+      hints = await suggestions({
+        game, baseMove, moves: state.moves, side: sideToMove(state),
+        isLegal: (p) => canPlay(state, p),
+      });
+      say(hints.length ? "AI 估计它想下这些地方（虚线圈），仅供参考。" : "这一手没有合适的建议。");
+      render();
+    } catch {
+      say("现在猜不了，可以继续摆棋。");
+    } finally {
+      busy = false;
+      guessBtn.disabled = false;
+      guessBtn.textContent = "猜猜下哪";
+    }
+  }
+
   function render() {
     hint.textContent = `试下中 · 现在轮到${COLOR_ZH[sideToMove(state)]}（你自己下黑白）`;
     undoBtn.disabled = state.moves.length === 0;
-    drawView({ position: positionOf(state), last: state.last, territory });
+    drawView({ position: positionOf(state), last: state.last, territory, hints });
   }
   return {
     node: h("div", { class: "trial" },
       hint,
       note,
-      h("div", { class: "trial-controls" }, undoBtn, passBtn, backBtn, sitBtn, exitBtn),
-      msg),
+      h("div", { class: "trial-controls" }, undoBtn, passBtn, backBtn, sitBtn, guessBtn, exitBtn),
+      msg,
+      cmp),
     render,
     tap(e) {
       const res = tryPlay(state, pointFromEvent(svg, e, game.board));
       if (!res.ok) { say(TRIAL_REASON[res.reason] || "不能下这里"); return; }
       say(res.captured.length ? `提了 ${res.captured.length} 子。` : "");
-      clearTerritory();
+      clearOverlay();
       render();
     },
   };
@@ -182,7 +213,7 @@ export function replayBoard(data) {
   const nextBtn = h("button", { class: "nav", type: "button", "aria-label": "下一手" }, "›");
   const LEGEND_NORMAL = "拖动滑块看每一手；点“试下”自己摆摆看；点“形势”看 AI 估计的每块地归谁。";
   const legend = h("p", { class: "legend" }, LEGEND_NORMAL);
-  const LEGEND_TRIAL = "点空点落子，自己下黑白；点“看形势”看 AI 估计的地盘。";
+  const LEGEND_TRIAL = "点空点落子，自己下黑白；点“看形势”看 AI 估计的地盘，点“猜猜下哪”看 AI 想下的三个点。";
   const label = h("p", { class: "move-no" });
   const scrub = h("div", { class: "scrub" }, prevBtn, slider, nextBtn);
   const bar = situationBar(() => render());

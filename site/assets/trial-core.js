@@ -50,33 +50,45 @@ export function sideToMove(trial) {
   return trial.color;
 }
 
-// Returns {ok: true, captured} or {ok: false, reason} without touching the trial on a refusal.
-export function tryPlay(trial, point) {
-  if (!point || point.length !== 2) return { ok: false, reason: REASON.offboard };
+// Checks a move without changing the trial; returns {reason} or {next, captured}.
+function simulate(trial, point) {
+  if (!point || point.length !== 2) return { reason: REASON.offboard };
   const x = point.charCodeAt(0) - 97;
   const y = point.charCodeAt(1) - 97;
-  if (x < 0 || y < 0 || x >= trial.size || y >= trial.size) return { ok: false, reason: REASON.offboard };
+  if (x < 0 || y < 0 || x >= trial.size || y >= trial.size) return { reason: REASON.offboard };
 
   const current = positionOf(trial);
-  if (current.stones.has(point)) return { ok: false, reason: REASON.occupied };
+  if (current.stones.has(point)) return { reason: REASON.occupied };
 
   const next = current.copy();
   const captured = next.play(trial.color, point);
   // Position.play removes a suicidal group, so the played stone being gone means no liberties.
-  if (!next.stones.has(point)) return { ok: false, reason: REASON.suicide };
+  if (!next.stones.has(point)) return { reason: REASON.suicide };
 
   // Simple ko: the result may not be the position of two plies ago.
   const played = trial.moves.length;
   if (played >= 1 && signature(next) === signature(trial.positions[played - 1])) {
-    return { ok: false, reason: REASON.ko };
+    return { reason: REASON.ko };
   }
+  return { next, captured };
+}
+
+// Whether `point` can be played right now, without touching the trial (for hints from the model).
+export function canPlay(trial, point) {
+  return !simulate(trial, point).reason;
+}
+
+// Returns {ok: true, captured} or {ok: false, reason} without touching the trial on a refusal.
+export function tryPlay(trial, point) {
+  const sim = simulate(trial, point);
+  if (sim.reason) return { ok: false, reason: sim.reason };
 
   trial.moves.push({ color: trial.color, point });
-  trial.positions.push(next);
+  trial.positions.push(sim.next);
   trial.last = point;
-  trial.captured = captured;
+  trial.captured = sim.captured;
   trial.color = trial.color === "B" ? "W" : "B";
-  return { ok: true, captured };
+  return { ok: true, captured: sim.captured };
 }
 
 export function passMove(trial) {

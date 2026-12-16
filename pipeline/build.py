@@ -174,6 +174,8 @@ def keypoint_data(n: int, seg: keypoints.Segment, game: sgf.Game, raw: dict, p: 
             before_board=boards[i],
             before=before,
             probe=raw.get("probes", {}).get(f"{i}:{common}"),
+            level_policy=raw["overview"]["responses"][i].get("humanPolicy"),
+            peer_policy=deep[i].get("humanPolicy") if i in deep else None,
         )
     else:
         opponent = seg.extra("opponent")

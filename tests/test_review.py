@@ -169,6 +169,50 @@ class FactsTest(unittest.TestCase):
         self.assertEqual(k.recommended, {"move": "pp", "source": "peer"})
         self.assertEqual({m["label"]: m["point"] for m in k.marks if m["type"] == "point"}, {"✕": "jj", "A": "pp", "B": "dd"})
 
+    def test_peer_level_also_finds_the_move(self):
+        level = [0.0] * 362
+        peer = [0.0] * 362
+        level[3 * 19 + 3] = 0.6  # "dd", found by the student's own level
+        peer[10 * 19 + 10] = 0.5  # "kk": the stronger players' usual move elsewhere
+        peer[3 * 19 + 3] = 0.3  # but many of them would still find "dd"
+        before = resp([("dd", 3.0, 400, ["dd"])], 3.0)
+        after = resp([("qq", -1.0, 400, [])], -1.0, current="W")
+        after_board = board.Board(19)
+        after_board.play_sgf("B", "jj")
+        k = facts.mistake_facts(
+            kind="mistake", student="B", size=19, number=30, played="jj", move_loss=4.0, severity="mistake",
+            segment_moves=1, segment_loss=4.0, before_board=board.Board(19), after_board=after_board,
+            before=before, after=after, peer_policy=peer, level_policy=level,
+        )
+        f = next(f for f in k.facts if f["type"] == "slip")
+        self.assertEqual(f["peerShare"], "many")
+        text = " ".join(narrate_template.explain("mistake", k.category, k.facts, k.recommended)["template"])
+        self.assertIn("比你强一点的人也常下", text)
+
+    def test_peer_rare_on_a_good_move(self):
+        level = [0.0] * 362
+        peer = [0.0] * 362
+        level[15 * 19 + 15] = 0.02  # "pp"
+        peer[15 * 19 + 15] = 0.03
+        before = resp([("pp", 3.0, 400, ["pp"]), ("dd", 2.0, 300, [])], 3.0)
+        probe = resp([("qq", 1.0, 400, [])], 1.0, current="W")
+        k = facts.good_facts(
+            student="B", size=19, number=40, played="pp", common="dd", common_loss=5.0,
+            before_board=board.Board(19), before=before, probe=probe,
+            level_policy=level, peer_policy=peer,
+        )
+        self.assertTrue(k.has("peer_rare"))
+        text = " ".join(narrate_template.good(k.facts))
+        self.assertIn("比你强一点的人也很少", text)
+        # A move the stronger players find often is not "rare".
+        peer[15 * 19 + 15] = 0.5
+        k = facts.good_facts(
+            student="B", size=19, number=40, played="pp", common="dd", common_loss=5.0,
+            before_board=board.Board(19), before=before, probe=probe,
+            level_policy=level, peer_policy=peer,
+        )
+        self.assertFalse(k.has("peer_rare"))
+
     def test_slip_when_own_level_finds_it(self):
         b = board.Board(19)
         level = [0.0] * 362

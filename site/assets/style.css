@@ -210,6 +210,7 @@ button.primary { background: var(--blue); color: #fff; border-color: var(--blue)
 .board .shape.hollow.on-black { stroke: #fff; }
 .board .shape.hollow.on-white { stroke: #111; }
 .board .guess { fill: none; stroke: var(--blue); stroke-width: 0.9; stroke-dasharray: 1.4 1; }
+.board .hint { fill: none; stroke: var(--blue); stroke-width: 0.9; stroke-dasharray: 1.6 1.1; }
 
 /* 试下: the child plays both colours from a position (v1 draws no 形势). */
 .board.trial-on { outline: 3px solid var(--orange); outline-offset: 3px; border-radius: 6px; }
@@ -218,3 +219,4 @@ button.primary { background: var(--blue); color: #fff; border-color: var(--blue)
 .trial-controls { display: flex; flex-wrap: wrap; gap: 8px; }
 .trial-note { color: var(--muted); font-size: 0.85rem; margin: 4px 0 0; }
 .trial-msg { color: var(--muted); font-size: 0.9rem; margin: 6px 0 0; }
+.trial-compare { font-size: 0.9rem; margin: 6px 0 0; padding: 6px 8px; border-radius: 8px; background: var(--up); }
