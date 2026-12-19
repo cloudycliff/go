@@ -104,6 +104,28 @@ a { color: var(--blue); }
   .card-body { grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); align-items: start; }
 }
 .board-wrap { max-width: 640px; width: 100%; margin: 0 auto; }
+
+/* Landscape tablets (iPad 1024-1194 wide): keep the whole replay panel, board plus its controls,
+   on one screen without scrolling. In trial mode the board sits left and the trial controls right;
+   in normal mode the board is capped by the viewport height so the slider and buttons fit below. */
+@media (orientation: landscape) and (min-width: 900px) and (min-height: 600px) {
+  .replay .board-wrap > .board { width: min(100%, 640px, calc(100dvh - 260px)); margin: 0 auto; }
+  .replay.in-trial .board-wrap {
+    display: grid;
+    grid-template-columns: auto minmax(220px, 340px);
+    column-gap: 20px;
+    justify-content: center;
+    align-items: start;
+    max-width: 100%;
+  }
+  .replay.in-trial .board-wrap > .board {
+    width: min(640px, calc(100dvh - 160px), calc(100vw - 340px));
+    grid-column: 1;
+    grid-row: 1;
+  }
+  .replay.in-trial .trial-slot { grid-column: 2; grid-row: 1; }
+  .replay.in-trial .trial { margin-top: 0; }
+}
 .board { width: 100%; height: auto; display: block; touch-action: manipulation; user-select: none; -webkit-user-select: none; }
 .question { font-weight: 700; font-size: 1.05rem; margin: 0 0 4px; }
 
@@ -225,3 +247,4 @@ button.primary { background: var(--blue); color: #fff; border-color: var(--blue)
 .trial-msg { color: var(--muted); font-size: 0.9rem; margin: 6px 0 0; }
 .trial-status { font-size: 0.95rem; margin: 6px 0 0; padding: 6px 8px; border-radius: 8px; background: var(--tip); }
 .trial-compare { font-size: 0.9rem; margin: 6px 0 0; padding: 6px 8px; border-radius: 8px; background: var(--up); }
+.trial-compare:empty { display: none; }

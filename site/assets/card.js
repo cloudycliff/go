@@ -280,6 +280,7 @@ export function replayBoard(data) {
     });
     trialSlot.replaceChildren(trial.node);
     trialSlot.hidden = false;
+    section.classList.add("in-trial");
     trialBtn.classList.add("active");
     trialBtn.setAttribute("aria-pressed", "true");
     slider.disabled = prevBtn.disabled = nextBtn.disabled = true;
@@ -294,6 +295,7 @@ export function replayBoard(data) {
     trial = null;
     trialSlot.replaceChildren();
     trialSlot.hidden = true;
+    section.classList.remove("in-trial");
     trialBtn.classList.remove("active");
     trialBtn.setAttribute("aria-pressed", "false");
     slider.disabled = false;
@@ -370,6 +372,7 @@ export function keyPointCard(data, k, opts = {}) {
     });
     trialSlot.replaceChildren(trial.node);
     trialSlot.hidden = false;
+    section.classList.add("in-trial");
     controls.hidden = true;
     svg.classList.add("trial-on");
     trial.render();
@@ -378,6 +381,7 @@ export function keyPointCard(data, k, opts = {}) {
     trial = null;
     trialSlot.replaceChildren();
     trialSlot.hidden = true;
+    section.classList.remove("in-trial");
     controls.hidden = false;
     svg.classList.remove("trial-on");
     render();
