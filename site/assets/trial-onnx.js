@@ -99,10 +99,12 @@ const cache = new Map();
 const listeners = new Set();
 
 // A stalled download (no progress for STALL_MS), a load that never finishes (LOAD_MS), or a
-// single evaluation that hangs (EVAL_MS) all end in an error the page can show and retry.
-const STALL_MS = 20000;
-const LOAD_MS = 180000;
-const EVAL_MS = 45000;
+// single evaluation that hangs (EVAL_MS) all end in an error the page can show and retry. The
+// stall timer is what catches a dead connection; the total limit is deliberately generous for
+// slow connections (20 MB over a few hundred KB/s), and a dropped download resumes on 重试.
+const STALL_MS = 60000;
+const LOAD_MS = 1200000;
+const EVAL_MS = 90000;
 
 // The page listens for {stage, loaded, total}: stages are "engine" (runtime wasm download),
 // "model" (network download), "start" (session created) and "compute" (one forward pass).
@@ -160,7 +162,7 @@ function startWorker() {
       const m = e.data;
       if (m.type === "progress") {
         if (!state.done) bump();
-        emit({ stage: m.stage, loaded: m.loaded, total: m.total });
+        emit({ stage: m.stage, loaded: m.loaded, total: m.total, resumed: !!m.resumed });
         return;
       }
       if (m.type === "ready") {

@@ -142,8 +142,12 @@ function trialBox({ game, baseMove, svg, drawView, onExit, baseTerritory }) {
 
   const mb = (n) => (n / 1048576).toFixed(1);
   function progressText(p) {
-    if (p.stage === "engine") return `正在下载 AI 引擎… 已下载 ${mb(p.loaded)} MB`;
-    if (p.stage === "model") return `正在下载 AI 模型… 已下载 ${mb(p.loaded)} MB`;
+    const detail = p.total > 0
+      ? ` ${Math.min(100, Math.floor((p.loaded / p.total) * 100))}%（${mb(p.loaded)} / ${mb(p.total)} MB）`
+      : p.loaded > 0 ? ` ${mb(p.loaded)} MB` : "";
+    const again = p.resumed ? "（接着上次的进度）" : "";
+    if (p.stage === "engine") return `正在下载 AI 引擎…${again}${detail}`;
+    if (p.stage === "model") return `正在下载 AI 模型…${again}${detail}`;
     if (p.stage === "start") return "正在启动 AI 引擎…";
     if (p.stage === "compute") return "AI 正在思考…";
     return "";
