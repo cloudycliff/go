@@ -400,3 +400,18 @@ why-plan 剩下的三项全部实现。
   纯逻辑都有测试。
 - 未做/待测：iPad/手机上的实际手感（家长测试）；如果以后换 b10/b18，`trial-compare.js` 的
   阈值要按新模型和 `raw/` 重新对照。
+
+## 试下在 iPad 上卡“计算中”与双击放大（2026-12-19）
+
+- 原因一：Worker 初始化完成之后如果 `eval` 报错，主线程的 `pending` 请求永远不会被拒绝，按钮卡在“计算中…”。
+  现在 Worker 的 `error` 会拒绝所有等待中的请求并重置 Worker，下一次点击自动重新加载。
+- 原因二：iPad 下载慢或断网时没有任何反馈。Worker 改为自己用 `fetch` 流式下载
+  `ort-wasm-simd-threaded.wasm`（`wasmBinary` 交给 ORT）和 `b6-v1.onnx`，按 MB 回报进度；
+  面板显示“正在下载 AI 引擎/模型… 已下载 x MB”“正在启动 AI 引擎…”“AI 正在思考…”。
+  wasm 经 brotli 压缩时 content-length 是压缩后大小，所以显示 MB 不显示百分比。
+- 超时：20 秒没有新进度、180 秒没加载完、单次计算 45 秒，都结束为明确错误；
+  面板显示“现在算不了：<原因>”并出现“重试”按钮，保留上次操作。
+- 无头 Chrome 验证：慢速服务下依次出现四段进度并完成；移走 wasm 得到“下载失败（404）”+ 重试，
+  恢复后点重试成功；正常流程 3 个提示圈不变。
+- iPad 双击/连续点按钮放大：`html, body` 和 `button, a, input, label, select, summary` 加
+  `touch-action: manipulation`（页面双指缩放仍可用），并去掉点击高亮。

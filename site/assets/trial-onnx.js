@@ -96,22 +96,121 @@ let ready = false;
 let seq = 0;
 const pending = new Map();
 const cache = new Map();
+const listeners = new Set();
+
+// A stalled download (no progress for STALL_MS), a load that never finishes (LOAD_MS), or a
+// single evaluation that hangs (EVAL_MS) all end in an error the page can show and retry.
+const STALL_MS = 20000;
+const LOAD_MS = 180000;
+const EVAL_MS = 45000;
+
+// The page listens for {stage, loaded, total}: stages are "engine" (runtime wasm download),
+// "model" (network download), "start" (session created) and "compute" (one forward pass).
+export function onProgress(fn) {
+  listeners.add(fn);
+  return () => listeners.delete(fn);
+}
+
+function emit(event) {
+  for (const fn of listeners) {
+    try { fn(event); } catch { /* a broken listener must not stop loading */ }
+  }
+}
+
+function rejectPending(error) {
+  for (const job of pending.values()) job.reject(error);
+  pending.clear();
+}
+
+// Drops the worker and lets the next call start from scratch (used after any error).
+function reset() {
+  ready = false;
+  workerPromise = null;
+  if (boot) {
+    clearTimeout(boot.stall);
+    clearTimeout(boot.total);
+    try { boot.worker.terminate(); } catch { /* already gone */ }
+    boot = null;
+  }
+  rejectPending(new Error("AI 引擎已重置，请重试"));
+}
+
+let boot = null;
 
 function startWorker() {
   return new Promise((resolve, reject) => {
     const worker = new Worker(new URL("./trial-eval-worker.js", import.meta.url));
+    const state = { worker, done: false, stall: null, total: null };
+    boot = state;
+    const fail = (message) => {
+      if (state.done) return;
+      state.done = true;
+      clearTimeout(state.stall);
+      clearTimeout(state.total);
+      reject(new Error(message));
+      reset();
+    };
+    const bump = () => {
+      clearTimeout(state.stall);
+      state.stall = setTimeout(() => fail("下载太久没有进展，请检查网络后重试"), STALL_MS);
+    };
+    bump();
+    state.total = setTimeout(() => fail("加载 AI 超时，请检查网络后重试"), LOAD_MS);
     worker.onmessage = (e) => {
       const m = e.data;
-      if (m.type === "ready") { resolve(worker); return; }
-      if (m.type === "error") { reject(new Error(m.message)); return; }
+      if (m.type === "progress") {
+        if (!state.done) bump();
+        emit({ stage: m.stage, loaded: m.loaded, total: m.total });
+        return;
+      }
+      if (m.type === "ready") {
+        if (state.done) return;
+        state.done = true;
+        clearTimeout(state.stall);
+        clearTimeout(state.total);
+        ready = true;
+        resolve(worker);
+        return;
+      }
+      if (m.type === "error") {
+        const err = new Error(m.message || "AI 引擎出错");
+        if (state.done) {
+          // Failed after the worker was ready: reject the waiting evaluation, then reset so
+          // the next press of the button loads a fresh worker.
+          rejectPending(err);
+          reset();
+        } else {
+          fail(err.message);
+        }
+        return;
+      }
       const job = pending.get(m.id);
-      if (job) { pending.delete(m.id); job.resolve({ own: m.own, policy: m.policy }); }
+      if (job) {
+        pending.delete(m.id);
+        job.resolve({ own: m.own, policy: m.policy });
+      }
     };
-    worker.onerror = (e) => reject(new Error(e.message || "worker error"));
+    worker.onerror = (e) => {
+      const message = (e && e.message) || "AI 引擎脚本加载失败";
+      if (state.done) {
+        rejectPending(new Error(message));
+        reset();
+      } else {
+        fail(message);
+      }
+    };
+    worker.onmessageerror = () => {
+      if (state.done) {
+        rejectPending(new Error("AI 引擎消息出错"));
+        reset();
+      } else {
+        fail("AI 引擎消息出错");
+      }
+    };
     worker.postMessage({
       type: "init",
       ortUrl: new URL("../vendor/ort/1.31.1/ort.wasm.min.js", import.meta.url).href,
-      wasmPath: new URL("../vendor/ort/1.31.1/", import.meta.url).href,
+      wasmBase: new URL("../vendor/ort/1.31.1/", import.meta.url).href,
       modelUrl: new URL("../models/b6-v1.onnx", import.meta.url).href,
     });
   });
@@ -119,11 +218,13 @@ function startWorker() {
 
 async function getWorker() {
   if (!workerPromise) {
-    workerPromise = startWorker().catch((err) => { workerPromise = null; throw err; });
+    workerPromise = startWorker().catch((err) => {
+      workerPromise = null;
+      ready = false;
+      throw err;
+    });
   }
-  const worker = await workerPromise;
-  ready = true;
-  return worker;
+  return workerPromise;
 }
 
 export function isReady() {
@@ -164,9 +265,17 @@ async function evaluateRaw({ game, baseMove, moves, side }) {
   const { spatial, global, mask } = featurize(game, pos, side, history, ko);
 
   const worker = await getWorker();
+  emit({ stage: "compute", loaded: 0, total: 0 });
   const id = ++seq;
   const reply = await new Promise((resolve, reject) => {
-    pending.set(id, { resolve, reject });
+    const timer = setTimeout(() => {
+      pending.delete(id);
+      reject(new Error("计算超时，请再试一次"));
+    }, EVAL_MS);
+    pending.set(id, {
+      resolve: (v) => { clearTimeout(timer); resolve(v); },
+      reject: (err) => { clearTimeout(timer); reject(err); },
+    });
     worker.postMessage({ type: "eval", id, spatial, global, mask },
       [spatial.buffer, global.buffer, mask.buffer]);
   });

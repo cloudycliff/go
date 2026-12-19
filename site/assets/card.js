@@ -110,7 +110,7 @@ function trialBox({ game, baseMove, svg, drawView, onExit, baseTerritory }) {
   const passBtn = h("button", { type: "button", onclick: () => { passMove(state); say("停一手。"); clearTerritory(); render(); } }, "停一手");
   const backBtn = h("button", { type: "button", onclick: () => { resetTrial(state); say("回到棋谱。"); clearTerritory(); render(); } }, "回到棋谱");
   const sitBtn = h("button", { type: "button", onclick: () => showSituation() }, "看形势");
-  const guessBtn = h("button", { type: "button", onclick: () => showHints() }, "猜猜下哪");
+  const guessBtn = h("button", { type: "button", onclick: () => run(hintsTask) }, "猜猜下哪");
   // The model and onnxruntime-web are not in the repository yet; hide the buttons when the model
   // is not served (e.g. the published site before we decide where to host it).
   sitBtn.hidden = true;
@@ -120,60 +120,85 @@ function trialBox({ game, baseMove, svg, drawView, onExit, baseTerritory }) {
     .catch(() => {});
   const exitBtn = h("button", { type: "button", onclick: () => { say(""); onExit(); } }, "退出试下");
   const cmp = h("p", { class: "trial-compare" });
+  const status = h("p", { class: "trial-status" });
+  status.hidden = true;
+  const retryBtn = h("button", { type: "button", onclick: () => { if (lastTask) run(lastTask); } }, "重试");
+  retryBtn.hidden = true;
+  const setStatus = (text) => {
+    status.textContent = text || "";
+    status.hidden = !text;
+  };
   let territory = null;
   let hints = [];
   let busy = false;
-  const clearOverlay = () => { territory = null; hints = []; cmp.textContent = ""; };
+  let lastTask = null;
+  const clearOverlay = () => {
+    territory = null;
+    hints = [];
+    cmp.textContent = "";
+    setStatus("");
+    retryBtn.hidden = true;
+  };
 
-  async function showSituation() {
+  const mb = (n) => (n / 1048576).toFixed(1);
+  function progressText(p) {
+    if (p.stage === "engine") return `正在下载 AI 引擎… 已下载 ${mb(p.loaded)} MB`;
+    if (p.stage === "model") return `正在下载 AI 模型… 已下载 ${mb(p.loaded)} MB`;
+    if (p.stage === "start") return "正在启动 AI 引擎…";
+    if (p.stage === "compute") return "AI 正在思考…";
+    return "";
+  }
+
+  // Runs one model-backed action with progress, a clear error message and a retry button.
+  async function run(task) {
     if (busy) return;
+    lastTask = task;
     busy = true;
+    retryBtn.hidden = true;
     sitBtn.disabled = true;
-    sitBtn.textContent = "计算中…";
+    guessBtn.disabled = true;
     say("");
+    let off = null;
     try {
-      if (state.moves.length === 0 && baseTerritory) {
-        territory = baseTerritory;
-        say("这是棋谱里的形势。");
-        cmp.textContent = "";
-      } else {
-        const { evaluate, isReady } = await import("./trial-onnx.js");
-        if (!isReady()) say("第一次要加载模型，稍等几秒…");
-        territory = await evaluate({ game, baseMove, moves: state.moves, side: sideToMove(state) });
-        say("AI 估计的地盘。");
-        cmp.textContent = compareTerritories(baseTerritory, territory, game.board, game.studentColor);
-      }
-    } catch {
-      say("现在算不了形势，可以继续摆棋。");
+      const mod = await import("./trial-onnx.js");
+      off = mod.onProgress((p) => setStatus(progressText(p)));
+      setStatus("正在准备 AI…");
+      await task(mod);
+      setStatus("");
+    } catch (err) {
+      const reason = (err && err.message) || "未知错误";
+      setStatus(`现在算不了：${reason}`);
+      retryBtn.hidden = false;
     } finally {
+      if (off) off();
       busy = false;
       sitBtn.disabled = false;
-      sitBtn.textContent = "看形势";
+      guessBtn.disabled = false;
       render();
     }
   }
 
-  async function showHints() {
-    if (busy) return;
-    busy = true;
-    guessBtn.disabled = true;
-    guessBtn.textContent = "计算中…";
-    try {
-      const { suggestions, isReady } = await import("./trial-onnx.js");
-      if (!isReady()) say("第一次要加载模型，稍等几秒…");
-      hints = await suggestions({
-        game, baseMove, moves: state.moves, side: sideToMove(state),
-        isLegal: (p) => canPlay(state, p),
-      });
-      say(hints.length ? "AI 估计它想下这些地方（虚线圈），仅供参考。" : "这一手没有合适的建议。");
+  function showSituation() {
+    if (state.moves.length === 0 && baseTerritory) {
+      territory = baseTerritory;
+      say("这是棋谱里的形势。");
+      cmp.textContent = "";
       render();
-    } catch {
-      say("现在猜不了，可以继续摆棋。");
-    } finally {
-      busy = false;
-      guessBtn.disabled = false;
-      guessBtn.textContent = "猜猜下哪";
+      return;
     }
+    run(async (mod) => {
+      territory = await mod.evaluate({ game, baseMove, moves: state.moves, side: sideToMove(state) });
+      say("AI 估计的地盘。");
+      cmp.textContent = compareTerritories(baseTerritory, territory, game.board, game.studentColor);
+    });
+  }
+
+  async function hintsTask(mod) {
+    hints = await mod.suggestions({
+      game, baseMove, moves: state.moves, side: sideToMove(state),
+      isLegal: (p) => canPlay(state, p),
+    });
+    say(hints.length ? "AI 估计它想下这些地方（虚线圈），仅供参考。" : "这一手没有合适的建议。");
   }
 
   function render() {
@@ -187,6 +212,8 @@ function trialBox({ game, baseMove, svg, drawView, onExit, baseTerritory }) {
       note,
       h("div", { class: "trial-controls" }, undoBtn, passBtn, backBtn, sitBtn, guessBtn, exitBtn),
       msg,
+      status,
+      retryBtn,
       cmp),
     render,
     tap(e) {
