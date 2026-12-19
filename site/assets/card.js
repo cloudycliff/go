@@ -111,12 +111,10 @@ function trialBox({ game, baseMove, svg, drawView, onExit, baseTerritory }) {
   const backBtn = h("button", { type: "button", onclick: () => { resetTrial(state); say("回到棋谱。"); clearTerritory(); render(); } }, "回到棋谱");
   const sitBtn = h("button", { type: "button", onclick: () => showSituation() }, "看形势");
   const guessBtn = h("button", { type: "button", onclick: () => run(hintsTask) }, "猜猜下哪");
-  // The model and onnxruntime-web are not in the repository yet; hide the buttons when the model
-  // is not served (e.g. the published site before we decide where to host it).
-  sitBtn.hidden = true;
-  guessBtn.hidden = true;
+  // Hidden only when the model is definitely not served (404); a slow or failed HEAD check must
+  // not make the buttons disappear, and a real download problem is reported when they are pressed.
   fetch(new URL("../models/b6-v1.onnx", import.meta.url), { method: "HEAD" })
-    .then((res) => { if (res.ok) { sitBtn.hidden = false; guessBtn.hidden = false; } })
+    .then((res) => { if (!res.ok) { sitBtn.hidden = true; guessBtn.hidden = true; } })
     .catch(() => {});
   const exitBtn = h("button", { type: "button", onclick: () => { say(""); onExit(); } }, "退出试下");
   const cmp = h("p", { class: "trial-compare" });
@@ -372,7 +370,7 @@ export function keyPointCard(data, k, opts = {}) {
     });
     trialSlot.replaceChildren(trial.node);
     trialSlot.hidden = false;
-    section.classList.add("in-trial");
+    card.classList.add("in-trial");
     controls.hidden = true;
     svg.classList.add("trial-on");
     trial.render();
@@ -381,7 +379,7 @@ export function keyPointCard(data, k, opts = {}) {
     trial = null;
     trialSlot.replaceChildren();
     trialSlot.hidden = true;
-    section.classList.remove("in-trial");
+    card.classList.remove("in-trial");
     controls.hidden = false;
     svg.classList.remove("trial-on");
     render();
